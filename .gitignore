@@ -56,3 +56,7 @@ pids
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 /generated/prisma
+
+# Variáveis de ambiente (só o modelo vai para o git)
+.env*
+!.env.example
