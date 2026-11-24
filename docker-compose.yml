@@ -1,0 +1,39 @@
+# Ambiente de demonstração: `docker compose up --build`.
+# Credenciais de desenvolvimento local, nunca de produção.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: shop
+      POSTGRES_DB: solid-shop
+    ports: ['5432:5432']
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U shop -d solid-shop']
+      interval: 5s
+      retries: 10
+
+  # Roda as migrations e o seed (catálogo + conta demo) uma vez, antes da API.
+  seed:
+    build: { context: ., target: build }
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgresql://shop:shop@postgres:5432/solid-shop
+    command: sh -c "npx prisma migrate deploy && npm run seed"
+
+  api:
+    build: .
+    depends_on:
+      seed: { condition: service_completed_successfully }
+    environment:
+      PORT: 3001
+      DATABASE_URL: postgresql://shop:shop@postgres:5432/solid-shop
+      JWT_SECRET: local-demo-secret-change-me-in-production
+      JWT_EXPIRES_IN_SECONDS: 3600
+      CORS_ORIGIN: http://localhost:3000
+    ports: ['3001:3001']
+
+volumes:
+  pgdata:

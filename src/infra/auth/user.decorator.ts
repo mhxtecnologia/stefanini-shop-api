@@ -1,11 +1,10 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
-import { JwtPayload } from '@infra/auth//jwt-auth.guard';
+import { AuthenticatedRequest, JwtPayload } from '@infra/auth/jwt-auth.guard';
 
+/** Lê o usuário autenticado (ou um campo dele) que o JwtAuthGuard colocou na request. */
 export const CurrentUser = createParamDecorator(
   (data: keyof JwtPayload | undefined, ctx: ExecutionContext) => {
-    const request = ctx.switchToHttp().getRequest();
-    const user = request.user as JwtPayload;
-
+    const user = ctx.switchToHttp().getRequest<AuthenticatedRequest>().user;
     return data ? user?.[data] : user;
   },
 );

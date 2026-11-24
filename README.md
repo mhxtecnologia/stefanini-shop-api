@@ -1,263 +1,101 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Solid Shop API
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+[![CI](https://github.com/mhxtecnologia/solid-shop-api/actions/workflows/ci.yml/badge.svg)](https://github.com/mhxtecnologia/solid-shop-api/actions/workflows/ci.yml)
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+E-commerce backend (catalog, customer auth and shopping cart) built with **NestJS, TypeScript,
+Prisma and PostgreSQL**, organized with **Clean Architecture** and the **SOLID** principles.
+Frontend: [solid-shop-web](https://github.com/mhxtecnologia/solid-shop-web).
 
-## Description
+## Architecture
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+Dependencies point inwards: use cases know only abstract repositories and ports; Prisma, JWT
+and scrypt live in `infra` and are bound in the Nest modules (dependency inversion).
 
-## Project setup
-
-```bash
-# node v22.18.0
-# npm v10.9.3
-$ npm install
+```mermaid
+flowchart LR
+  subgraph infra [infra — frameworks & drivers]
+    C[Controllers] --> G[JwtAuthGuard]
+    R[Prisma repositories]
+    H[ScryptPasswordHasher]
+    T[JwtAccessTokenIssuer]
+  end
+  subgraph application [application — use cases]
+    U[Login · Register · Cart · Products]
+  end
+  subgraph domain [domain — entities & contracts]
+    E[Entities] --- A[Abstract repositories]
+  end
+  C --> U --> A
+  R -. implements .-> A
+  H -. implements .-> P[PasswordHasher port]
+  T -. implements .-> Q[AccessTokenIssuer port]
+  U --> P & Q
 ```
 
-```bash
-# TESTES pasta "_backup"
-
-# BANCO DE DADOS: solid-shop.backup
-# POSTMAN: SOLID-SHOP.postman_collection.json
-
-# ou
-
-# criar banco de dados postgresql com nome: 'solid-shop'
-# criar banco de dados postgresql para TDD com nome: 'solid-shop-test'
-
-# run:
-$ npx prisma db create
-$ npx prisma migrate deploy
-$ npx prisma generate
-
+```
+src/
+  domain/        entities + abstract repositories (no framework code)
+  application/   use cases, DTOs and ports (PasswordHasher, AccessTokenIssuer)
+  infra/         controllers, Prisma repositories, auth guard, Nest modules
+prisma/          schema, migrations and seed
 ```
 
-## Compile and run the project
+## Endpoints
+
+| Method | Route | Auth | Description |
+|---|---|---|---|
+| POST | `/api/auth/register` | — | Create a customer account |
+| POST | `/api/auth/login` | — | Returns a JWT (HS256, 1h) |
+| GET | `/api/products` | — | Active products |
+| GET | `/api/products/:id` | — | Product details (404 when missing or inactive) |
+| GET | `/api/cart` | Bearer | Current customer's cart (empty cart if none) |
+| POST | `/api/cart/items` | Bearer | Add one unit of `product_id`, returns the updated cart |
+| DELETE | `/api/cart/items/:productId` | Bearer | Remove a product, returns the updated cart |
+| GET | `/health` | — | Liveness probe |
+
+Interactive docs (Swagger) at `/docs`.
+
+## Design decisions
+
+- **Cart owner comes from the token**, never from the request body.
+- **Money is summed in integer cents** to avoid floating point drift (`0.1 * 3 + 0.2`).
+- **Upserts** for cart and cart items: two concurrent clicks never create duplicates
+  (`client_id` and `(cart_id, product_id)` are unique).
+- **Passwords hashed with scrypt** (OWASP parameters, random salt, self-describing format),
+  constant-time comparison, and a dummy hash check so login timing does not reveal which
+  emails exist.
+- **Generic login error** for unknown email, wrong password and inactive account.
+- `helmet`, CORS allow-list, global rate limit (100 req/min) and a stricter one on auth
+  routes (10 req/min), strict DTO validation (`whitelist` + `forbidNonWhitelisted`).
+
+## Running
 
 ```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+docker compose up --build
 ```
 
-## Run tests
+Migrations and seed run automatically. API on `http://localhost:3001`, Swagger on
+`http://localhost:3001/docs`. Demo account: `demo@solidshop.dev` / `demo12345`.
+
+### Local development
 
 ```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+cp .env.example .env.development   # set JWT_SECRET
+docker compose up -d postgres
+npm install
+npx prisma migrate deploy && npm run seed
+npm run start:dev
 ```
 
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+## Tests
 
 ```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+npm test
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+Unit tests cover cart rules (stock, quantity cap, promotional price, cents math), login
+(including the generic error cases) and the password hasher.
 
 ## License
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
-
----
-
-Aplicação:
-
-SOLID como princípios de design de software orientado a objetos
-
-• SRP: Cada arquivo/módulo tem uma responsabilidade única.
-
-• OCP: Para adicionar um novo use-case, você só cria um novo arquivo.
-
-• LSP: Se você implementar uma nova versão do repositório, pode ser usada no lugar da antiga.
-
-• ISP: Repositórios definidos com interfaces específicas para o que cada camada precisa.
-
-• DIP: Casos de uso dependem de interfaces (não implementações).
-
----
-
-Clean Architecture, Design Desacoplado por Robert C. Martin:
-
-         [ENTIDADES]
-              ↓
-        [CASOS DE USO]
-              ↓
-
-[INTERFACES / GATEWAYS / ADAPTERS]
-↓
-[FRAMEWORKS & DRIVERS]
-
-• Tornar o negócio independente de frameworks, bancos de dados ou UIs
-
-• Dependem de abstrações
-
-• "Abstrações não devem depender de detalhes, mas detalhes devem depender de abstrações.
-
-• Facilitar testes, manutenções e evoluções
-
-• Forçar o código a obedecer ao DIP (Inversão de Dependência)
-
-• Centralizar as regras de negócio na aplicação
-
----
-
-FUNÇÕES E REGRAS A SEREM SEGUIDAS NO PROJETO:
-
-• app: Application Layer
-
-Função: Contém os casos de uso do sistema, que representam ações ou operações que o sistema pode realizar.
-
-Regra: Deve conter apenas lógica de orquestração da aplicação, sem detalhes de infraestrutura ou framework.
-
-Exemplo: Criar usuário, buscar usuário, atualizar dados.
-
-    • use-cases/:
-        Define as classes/funções que implementam essas operações, por exemplo:
-        create-user.use-case.ts → lógica para criar um usuário.
-        find-user.use-case.ts → lógica para buscar usuário.
-
-    • dtos/ (Data Transfer Objects):
-        Objetos que definem a estrutura dos dados que serão recebidos ou enviados nas operações (validação, tipagem).
-        Exemplo: create-user.dto.ts define os campos esperados para criar um usuário.
-
----
-
-• domain/ — Domain Layer
-
-Função: Representa o coração do sistema, a lógica de negócio pura e independente de tecnologia.
-
-Regra: Não deve conhecer nada sobre banco, web, frameworks. É totalmente agnóstico.
-
-    • entities/:
-        Define as entidades do domínio, que têm identidade própria e regras específicas.
-        Exemplo: user.entity.ts define a estrutura e comportamento do usuário.
-
-    • repositories/:
-        Contém as interfaces (contratos) que descrevem as operações que os repositórios devem implementar.
-        Exemplo: user.repository.ts define métodos como findById(), save(), mas sem implementação.
-
-    • value-objects/:
-        Representa objetos que não têm identidade própria, mas têm regras específicas, como email, CPF, telefone.
-        Exemplo: email.vo.ts pode conter validações para o formato de email.
-
----
-
-• infra/ — Infrastructure Layer
-
-Função: Implementa os detalhes técnicos que suportam o domínio e a aplicação.
-
-Regra: Pode ter dependências externas (ORM, banco, framework HTTP).
-
-    • repositories/:
-        Implementações concretas das interfaces de repositórios.
-        Exemplo: user-prisma.repository.ts implementa user.repository.ts usando Prisma para acesso ao banco.
-
-    • controllers/:
-        Controladores responsáveis por receber requisições HTTP e chamar os casos de uso.
-        Exemplo: user.controller.ts expõe endpoints REST.
-
-    • services/:
-        Serviços específicos da infraestrutura, por exemplo, integração com APIs externas, envio de emails, lógica técnica que não pertence ao domínio.
-
----
-
-• shared/ — Código compartilhado e utilitários
-
-Função: Contém funcionalidades genéricas usadas em várias partes do sistema.
-
-Regra: Deve ser independente do domínio específico.
-
-    • base/:
-        Classes base ou abstrações reutilizáveis (ex: BaseEntity, BaseRepository).
-
-    • decorators/:
-        Decorators customizados para NestJS, como para autorização, logging, validação.
-
-    • filters/:
-        Filtros para tratamento global ou específico de exceções.
-
-    • interceptors/:
-        Interceptadores para modificar comportamento das requisições/respostas (ex: logs, transformações, cache).
-
----
-
-Princípio da Inversão de Dependência NestJs "7 > 6 > 5 => 4 (serem usados no Services e UseCase REGRAS DE NEGÓCIO CENTRALIZADA)":
-
-1. MÓDULO (Apenas arquivos especificos da tabela)
-
-2. CONTROLLER (rotas)
-
-3. DTO (permissões de chaves e tipos)
-
-4. SERVICES e/ou USECASE (Regras de negócio e aplicação)
-
-5. ENTIDADE (Chaves e tipos, Funções que setam valores)
-
-6. REPOSITORY (Separa funções abstratas que vão ser ligadas ao Prisma) "o que fazer"
-
-7. REPOSITORY PRISMA (Herda Repository usando funções e parametros abstratos do Repository) "como fazer"
-
----
-
-Abstração separa "o que fazer" do "como fazer"
-
-Permitindo flexibilidade e extensibilidade
+MIT
